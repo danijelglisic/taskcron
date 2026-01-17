@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  emailAccounts  EmailAccount[]
+  reminderGroups ReminderGroup[]
+  scheduledJobs  ScheduledJob[]
+}
+
+model EmailAccount {
+  id       String @id @default(cuid())
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider String // "gmail", "outlook", "yahoo"
+  email    String
+
+  // OAuth tokens (Gmail, Outlook)
+  accessToken  String?
+  refreshToken String?
+  tokenExpiry  DateTime?
+
+  // IMAP credentials (Yahoo)
+  imapPassword String? // encrypted app password
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  scheduledJobs ScheduledJob[]
+
+  @@unique([userId, email])
+}
+
+model ReminderGroup {
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name  String // "Home", "Work"
+  color String @default("#3B82F6") // hex color
+  icon  String? // emoji or icon name
+
+  reminders Reminder[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Reminder {
+  id      String        @id @default(cuid())
+  groupId String
+  group   ReminderGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  title       String // "Rent", "Tax"
+  description String?
+  amount      Decimal? // optional - payment amount
+  currency    String?  @default("EUR")
+
+  // Scheduling
+  frequency   String // "monthly", "weekly", "yearly", "custom"
+  dayOfMonth  Int? // 1-31 for monthly
+  dayOfWeek   Int? // 0-6 for weekly
+  monthOfYear Int? // 1-12 for yearly
+  customCron  String? // for custom
+
+  nextDue      DateTime
+  lastNotified DateTime?
+
+  // Notification settings
+  notifyDaysBefore Int     @default(3)
+  notifyEmail      Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ScheduledJob {
+  id      String  @id @default(cuid())
+  userId  String
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name    String // "Forward bank emails"
+  enabled Boolean @default(true)
+
+  // Job type
+  jobType String // "forward_email", "send_reminder"
+
+  // Email forwarding config
+  sourceAccountId  String?
+  sourceAccount    EmailAccount? @relation(fields: [sourceAccountId], references: [id], onDelete: SetNull)
+  sourceFilter     String? // JSON: { from: "bank@...", subject: "contains:statement" }
+  destinationEmail String?
+
+  // Schedule
+  frequency  String // "daily", "weekly", "monthly"
+  dayOfMonth Int?
+  dayOfWeek  Int?
+  timeOfDay  String @default("09:00") // HH:mm
+
+  // Cron expression (computed)
+  cronExpression String
+
+  nextRun    DateTime
+  lastRun    DateTime?
+  lastStatus String? // "success", "failed", "pending"
+  lastError  String?
+
+  jobLogs JobLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model JobLog {
+  id     String       @id @default(cuid())
+  jobId  String
+  job    ScheduledJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  status String // "success", "failed"
+
+  message String?
+  details String? // JSON: number of forwarded emails, etc.
+
+  executedAt DateTime @default(now())
+}
